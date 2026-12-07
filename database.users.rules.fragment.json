@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "users": {
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'admin'",
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || root.child('users').child(auth.uid).child('role').val() == 'admin')",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'admin' || (auth.uid == $uid && ((!data.exists() && newData.child('uid').val() == auth.uid && newData.child('email').val() == auth.token.email && ((newData.child('role').val() == 'client' && !newData.child('verificationStatus').exists()) || (newData.child('role').val() == 'lawyer' && newData.child('verificationStatus').val() == 'pending'))) || (data.exists() && newData.child('uid').val() == data.child('uid').val() && newData.child('email').val() == data.child('email').val() && newData.child('role').val() == data.child('role').val() && newData.child('verificationStatus').val() == data.child('verificationStatus').val()))))",
+        ".validate": "newData.hasChildren(['uid', 'email', 'displayName', 'role']) && newData.child('uid').val() == $uid && newData.child('displayName').isString() && ((newData.child('role').val() == 'client' && !newData.child('verificationStatus').exists()) || (newData.child('role').val() == 'lawyer' && (newData.child('verificationStatus').val() == 'pending' || newData.child('verificationStatus').val() == 'approved' || newData.child('verificationStatus').val() == 'rejected')) || newData.child('role').val() == 'admin')"
+      }
+    }
+  }
+}

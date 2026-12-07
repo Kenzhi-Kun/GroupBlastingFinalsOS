@@ -13,7 +13,15 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 public class LogIn extends AppCompatActivity {
@@ -103,22 +111,89 @@ public class LogIn extends AppCompatActivity {
                     loginButton.setEnabled(true);
 
                     if (task.isSuccessful()) {
-                        String lawPass = "lawgiver069";
-
-                        if (password.equals(lawPass)) {
-                            Toast.makeText(LogIn.this, "Login Successful!", Toast.LENGTH_SHORT).show();
-                            Intent intent = new Intent(LogIn.this, MainMenuLawyer.class);
-                            startActivity(intent);
-                        } else {
-                            Toast.makeText(LogIn.this, "Login Successful!", Toast.LENGTH_SHORT).show();
-                            Intent intent2 = new Intent(LogIn.this, HomeActivity.class);
-                            startActivity(intent2);
-                        }
-
+                        loadUserProfile();
                     } else {
                         Toast.makeText(LogIn.this, "Authentication Failed: " + Objects.requireNonNull(task.getException()).getMessage(),
                                 Toast.LENGTH_LONG).show();
                     }
                 });
+    }
+
+    private void loadUserProfile() {
+        FirebaseUser user = mAuth.getCurrentUser();
+        if (user == null) {
+            mAuth.signOut();
+            Toast.makeText(this, "Unable to load account profile.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        DatabaseReference profileRef = FirebaseDatabase.getInstance()
+                .getReference("users")
+                .child(user.getUid());
+        profileRef.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(DataSnapshot snapshot) {
+                if (!snapshot.exists()) {
+                    createLegacyClientProfile(user, profileRef);
+                    return;
+                }
+
+                routeByRole(
+                        snapshot.child("role").getValue(String.class),
+                        snapshot.child("verificationStatus").getValue(String.class)
+                );
+            }
+
+            @Override
+            public void onCancelled(DatabaseError error) {
+                mAuth.signOut();
+                Toast.makeText(LogIn.this, "Failed to load account profile: " + error.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void createLegacyClientProfile(FirebaseUser user, DatabaseReference profileRef) {
+        Map<String, Object> profile = new HashMap<>();
+        profile.put("uid", user.getUid());
+        profile.put("email", user.getEmail() == null ? "" : user.getEmail());
+        profile.put("displayName", user.getDisplayName() == null ? "" : user.getDisplayName());
+        profile.put("role", "client");
+
+        profileRef.setValue(profile).addOnCompleteListener(task -> {
+            if (task.isSuccessful()) {
+                routeByRole("client", null);
+            } else {
+                mAuth.signOut();
+                Toast.makeText(LogIn.this, "Account profile is missing and could not be created: " +
+                        Objects.requireNonNull(task.getException()).getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void routeByRole(String role, String verificationStatus) {
+        Intent intent;
+        if ("admin".equals(role)) {
+            intent = new Intent(this, AdminVerification.class);
+        } else if ("lawyer".equals(role) && "approved".equals(verificationStatus)) {
+            intent = new Intent(this, MainMenuLawyer.class);
+        } else if ("lawyer".equals(role)) {
+            mAuth.signOut();
+            String message = "rejected".equals(verificationStatus)
+                    ? "This lawyer account was not approved."
+                    : "This lawyer account is awaiting administrator approval.";
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            return;
+        } else if ("client".equals(role)) {
+            intent = new Intent(this, HomeActivity.class);
+        } else {
+            mAuth.signOut();
+            Toast.makeText(this, "Account role is invalid. Contact an administrator.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Toast.makeText(this, "Login successful.", Toast.LENGTH_SHORT).show();
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+        finish();
     }
 }
